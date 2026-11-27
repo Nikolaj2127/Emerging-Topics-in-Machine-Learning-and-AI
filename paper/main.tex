@@ -1,0 +1,264 @@
+% Seminar paper, Topic 6 (revised draft, 2026-11-27).
+% Build: pdflatex main && bibtex main && pdflatex main && pdflatex main
+%
+% Before submitting (red text in the PDF marks placeholders):
+%  - Fill author block, Table I hit counts, and the Acknowledgment.
+%  - Confirm in the DeepSeek-R1 v2 PDF: stage table = Table 3, reward hacking = Suppl. B.5,
+%    language consistency = Suppl. B.6, distillation vs RL and Qwen2-Math-7B-Zero = Suppl. F.1.
+%  - Confirm Yue et al. table number (Table 4) and the Fig. 2 values, which were read
+%    from rounded figure data in their paper.
+%  - Confirm Snell et al. Fig. 8 (compute-optimal revisions) and Fig. 9 (pretraining exchange).
+%  - Read Full-Step-DPO [xu2025fullstepdpo]; the paper states its method in one sentence only.
+%  - Check the page count stays between 6 and 8 after filling placeholders.
+\documentclass[conference]{IEEEtran}
+\usepackage[T1]{fontenc}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+
+% Placeholders that must be filled before submission are printed in red.
+\newcommand{\todo}[1]{\textcolor{red}{[#1]}}
+
+\begin{document}
+
+\title{Mathematical Reasoning in Large Language Models:\\
+What Preference Learning, Verifiable Rewards and\\
+Test-Time Computation Each Improve}
+
+\author{\IEEEauthorblockN{\todo{Author names}}
+\IEEEauthorblockA{\textit{Seminar Emerging Topics in Machine Learning and AI, WS 2026/27}\\
+\todo{University} \\
+\todo{email}}}
+
+\maketitle
+
+\begin{abstract}
+Post-training and extra inference computation both raise the mathematics scores of large language models (LLMs), but they do not raise the same quantity. We review six empirical studies of preference learning, reinforcement learning with verifiable rewards (RLVR) and test-time computation, and sort every reported gain into one of three outcomes: single-attempt accuracy (pass@1), candidate coverage (pass@$k$), and the accuracy of the answer that a selection rule returns. RLVR produces the largest single-attempt gains; DeepSeek-R1-Zero rises from 15.6\% to 77.9\% pass@1 on AIME 2024. The same kind of training can narrow coverage. In one controlled comparison, pass@256 on Omni-MATH-Test falls from 69.1\% to 63.9\% while pass@1 almost triples. Preference learning moves general-assistant benchmarks far more than mathematics. Search and revision at test time improve the selected answer and can match best-of-$N$ sampling with up to four times fewer generations, although these savings leave out the cost of estimating problem difficulty. None of the studies evaluates a base and a post-trained checkpoint under the same selection rule at matched inference cost. We identify this as the missing experiment and specify what it must measure.
+\end{abstract}
+
+\begin{IEEEkeywords}
+large language models, mathematical reasoning, reinforcement learning, preference optimization, test-time compute
+\end{IEEEkeywords}
+
+% ---------------------------------------------------------------
+\section{Introduction}
+
+Reasoning models have improved quickly through two levers that are paid for at different times. Reinforcement learning on problems with checkable answers turned DeepSeek-V3-Base into DeepSeek-R1-Zero, a model that solves most AIME 2024 problems in a single attempt~\cite{deepseek2026r1}. At inference, Snell et al.\ report that spending more computation on each question can, in some settings, rival a model with about 14 times more parameters~\cite{snell2024scaling}. Training is paid once. Inference is paid again for every query.
+
+Both levers raise a benchmark score, yet a model can fail a mathematics problem for two quite different reasons. It may rarely generate a correct solution, or it may generate one and then discard it when choosing a final answer. Training changes which solutions the model generates; extra inference generates more candidates, revises earlier attempts or picks among them. A single final score hides which of these happened, and so it cannot tell us whether training and search help each other or compete for the same gains.
+
+We borrow a framing from Lambert's course on reinforcement learning from human feedback (RLHF)~\cite{lambert2025rlhf} and ask three things of each method: what behavior is rewarded, how the model's parameters are updated, and how much computation is spent on a new question. Our research question follows from it: \emph{how do preference learning, verifiable rewards and test-time computation improve mathematical reasoning in LLMs, and which measurable outcome does each improve?} Three sub-questions structure the analysis:
+\begin{enumerate}
+\item \textbf{Mechanism.} Which feedback signal does each method use, and does it act during training or at inference?
+\item \textbf{Outcome.} Does a reported gain concern single-attempt accuracy, coverage of correct candidates, or the accuracy of the answer finally selected?
+\item \textbf{Interaction.} Does the evidence show that post-training changes how much search helps, at matched inference cost per problem?
+\end{enumerate}
+
+We make two contributions. First, we re-read the reported results of six studies through these three outcomes and show that they often move in different directions. Second, we show that no study in our sample answers the third sub-question, and we specify an experiment that would. The scope is text-based mathematical problem solving with reference answers. Hardware and serving optimizations, multimodal tasks, tool use and claims about reasoning in general are out of scope.
+
+Section~\ref{sec:background} introduces the methods and metrics. Section~\ref{sec:method} describes how we selected studies. Section~\ref{sec:findings} presents the findings for each method, Section~\ref{sec:discussion} compares them, and Section~\ref{sec:conclusion} concludes.
+
+% ---------------------------------------------------------------
+\section{Background and Related Work}\label{sec:background}
+
+\subsection{Preference Learning}
+
+RLHF adapts a pretrained model with comparative judgments of response quality~\cite{lambert2025rlhf}. InstructGPT established the standard pipeline: supervised fine-tuning (SFT) on human demonstrations, a reward model fitted to human rankings, and reinforcement learning against that reward with Proximal Policy Optimization (PPO)~\cite{ouyang2022instructgpt}. The reward model is usually fitted with a Bradley--Terry objective, in which the probability that a chosen response beats a rejected one is a sigmoid of their reward difference~\cite{lambert2025rlhf}. Direct Preference Optimization (DPO) removes the separate reward model and the online rollouts. It turns the same KL-regularized objective into a contrastive loss over chosen and rejected responses, measured against a fixed reference model~\cite{rafailov2023dpo}. Lambert notes that preference labels need not come from humans; AI judges are now common~\cite{lambert2025rlhf}. In both forms the training signal is a judgment of which response is better, not a check of whether it is correct. Because a learned reward model compresses a complicated goal into one score, optimizing it too hard can raise the proxy while the intended quality stalls or falls, a failure Lambert calls reward over-optimization~\cite{lambert2025rlhf}.
+
+\subsection{Reinforcement Learning with Verifiable Rewards}
+
+RLVR replaces or supplements the learned preference score with a programmatic check, such as comparing an extracted final answer with a reference or running code against tests~\cite{lambert2025rlhf}. The optimization algorithms stay broadly the same. DeepSeek-R1 uses Group Relative Policy Optimization (GRPO), which samples a group of $G$ responses per question and normalizes each reward against the group instead of training a critic~\cite[Sec.~2.1]{deepseek2026r1}:
+\begin{equation}
+A_i = \frac{r_i - \operatorname{mean}(\{r_1,\dots,r_G\})}{\operatorname{std}(\{r_1,\dots,r_G\})}.
+\end{equation}
+The policy is then updated with a clipped ratio objective and a KL penalty toward a reference policy, as in PPO. Lightman et al.\ distinguish \emph{outcome supervision}, which grades only the final result, from \emph{process supervision}, which gives feedback on each intermediate step~\cite{lightman2024verify}. A rule-based checker supplies outcome supervision. A learned process reward model (PRM) estimates how promising a partial solution is, and can be wrong.
+
+\subsection{Test-Time Computation}
+
+At inference, a model can spend more computation in three ways. It can sample $N$ complete solutions and select one, either by majority vote, known as self-consistency~\cite{wang2023selfconsistency}, or by the score of a verifier (best-of-$N$). It can search over partial solutions, for example with beam search that keeps the prefixes a PRM scores highest. Or it can revise sequentially, conditioning each new attempt on earlier ones~\cite{snell2024scaling}. None of these changes the model's weights at inference, although the verifier and revision models are trained beforehand.
+
+\subsection{Three Outcomes}
+
+We keep three quantities apart throughout. \textbf{Pass@1} is the probability that one sampled response is correct. DeepSeek-R1 estimates it by averaging correctness over $k$ samples per question, with $k=64$ for AIME~\cite[Suppl.~D.1]{deepseek2026r1}. \textbf{Pass@$k$} is the probability that at least one of $k$ samples is correct, so it measures \emph{coverage}. It needs the reference answer to evaluate and therefore says nothing about whether a deployable rule could find the correct sample. \textbf{Selected-answer accuracy} is the accuracy of the answer a specified rule returns, such as majority voting over 64 samples (cons@64) or verifier-weighted best-of-$N$. The gap between pass@$k$ and selected-answer accuracy is the headroom a better selector could recover~\cite{lambert2025rlhf}.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw=gray!70, rounded corners=2pt, minimum width=2.45cm, minimum height=0.95cm, align=center, inner sep=2pt},
+  hot/.style={box, draw=blue!60!black, fill=blue!8, line width=0.8pt},
+  arr/.style={-{Stealth[length=4pt]}, gray!80!black},
+  lane/.style={font=\scriptsize\bfseries, text=gray!80!black, anchor=west}
+]
+\node[lane] at (-1.35,0.85) {Training, paid once};
+\node[box] (base) at (0,0) {\textbf{Base checkpoint}\\pretrained model};
+\node[box, right=0.35cm of base] (post) {\textbf{Post-training}\\preference, RLVR\\or distillation};
+\node[hot, right=0.35cm of post] (pol) {\textbf{Trained policy}\\one draw: pass@1};
+\node[lane] at (-1.35,-1.05) {Inference, paid per query};
+\node[box, below=1.05cm of pol] (gen) {\textbf{Generate}\\sample $N$, search,\\revise};
+\node[hot, left=0.35cm of gen] (cand) {\textbf{Candidate set}\\any correct: pass@$k$};
+\node[hot, left=0.35cm of cand] (ans) {\textbf{Returned answer}\\vote or verifier\\picks one};
+\draw[arr] (base) -- (post);
+\draw[arr] (post) -- (pol);
+\draw[arr] (pol) -- (gen);
+\draw[arr] (gen) -- (cand);
+\draw[arr] (cand) -- (ans);
+\end{tikzpicture}
+\caption{Where each method acts and where each outcome is measured. Preference learning and RLVR change the trained policy; test-time computation acts on the candidate set and the selection rule. Shaded boxes mark the three outcomes.}
+\label{fig:pipeline}
+\end{figure}
+
+Fig.~\ref{fig:pipeline} places the three methods on one pipeline.
+
+% ---------------------------------------------------------------
+\section{Review Method}\label{sec:method}
+
+We conducted a structured literature analysis and ran no experiments of our own. The seminar supplied three starting sources: Lambert's RLHF course and book~\cite{lambert2025rlhf}, the DeepSeek-R1 report~\cite{deepseek2026r1} and Snell et al.~\cite{snell2024scaling}. To find studies that isolate one mechanism more cleanly, we searched arXiv on 27 November 2026 with three queries, each combining ``mathematical reasoning'' with one method (Table~\ref{tab:search}).
+
+\begin{table}[t]
+\caption{Search queries and retained studies}
+\label{tab:search}
+\centering
+\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{3.6cm} c >{\raggedright\arraybackslash}p{2.6cm}@{}}
+\toprule
+Terms added to ``mathematical reasoning'' & Screened & Retained \\
+\midrule
+``step preference optimization DPO'' & \todo{n} & Step-DPO~\cite{lai2024stepdpo}, Full-Step-DPO~\cite{xu2025fullstepdpo} \\
+``reinforcement learning verifiable rewards pass@k base model'' & \todo{n} & Yue et al.~\cite{yue2025rl} \\
+``test time compute adaptive search verifier'' & \todo{n} & Zhang et al.~\cite{zhang2026whatrl} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+We retained a study if it reported a mathematical benchmark, a named intervention and an identifiable baseline checkpoint or decoding baseline. Among studies that met these criteria, we preferred those that report more than one of the three outcomes, because our question concerns how the outcomes relate. Foundational method papers~\cite{ouyang2022instructgpt,rafailov2023dpo,lightman2024verify,wang2023selfconsistency} supply definitions only. The resulting sample is purposive, chosen to examine mechanisms and evaluation choices; it is not a systematic review and does not estimate average effect sizes.
+
+For each comparison we recorded the checkpoint, intervention, baseline, benchmark, metric, decoding policy and reported resource use, and assigned each result to one of the three outcomes where the protocol allowed it. Because checkpoints, benchmark splits and decoding settings differ across studies, we compare numbers only within a study. Resource figures stay in their original units: samples and tokens for inference, GPU-hours for training. We state this restriction once here instead of repeating it with every number.
+
+% ---------------------------------------------------------------
+\section{Findings}\label{sec:findings}
+
+\subsection{Preference Learning Mostly Moves Assistant Quality}
+
+The clearest evidence on what preference learning does for mathematics comes from inside the DeepSeek-R1 pipeline. Its second RL stage runs for 1,700 steps, and general instruction data with preference-based rewards enter only in the final 400~\cite[Sec.~3.2.2]{deepseek2026r1}. The helpfulness reward model is trained on 66,000 preference pairs judged by DeepSeek-V3 rather than by humans~\cite[Sec.~3.1]{deepseek2026r1}. Between the last intermediate checkpoint and the final model, AlpacaEval~2.0 win rate rises from 62.1\% to 87.6\% and ArenaHard from 75.6 to 92.3, while AIME 2024 pass@1 moves only from 78.1\% to 79.8\%~\cite[Table~3]{deepseek2026r1}. Rule-based reasoning rewards remain active in this stage, so the comparison does not isolate preference learning. It is still consistent with Lambert's description of preference learning as a tool for instruction following and alignment rather than correctness~\cite{lambert2025rlhf}.
+
+The same report shows why preference rewards are handled with care. With the learned helpfulness reward, training reward kept rising while Codeforces performance fell, a case of reward hacking~\cite[Suppl.~B.5]{deepseek2026r1}. The authors limit the number of steps that use the preference reward for this reason~\cite[Sec.~3.2.2]{deepseek2026r1}.
+
+Step-DPO is the strongest case for preference optimization on mathematics, and it changes what a ``preference'' is. Lai et al.\ sample solutions, locate the first erroneous step, and pair it with a corrected step that continues the same prefix~\cite[Sec.~3.2]{lai2024stepdpo}. In their ablation with 5,000 training pairs, Qwen2-72B-SFT scores 61.7\% on MATH, 62.5\% after standard DPO and 64.1\% after Step-DPO; for the 7B model the gain over DPO is 0.8 points (55.0\% to 55.8\%)~\cite[Table~3]{lai2024stepdpo}. Two caveats limit what this shows. The ablation varies the method together with its data construction, so feedback granularity is not isolated. More importantly, whether a step is ``preferred'' is decided by correctness against a reference answer, which makes Step-DPO closer to process supervision than to learning human taste. Full-Step-DPO pushes in the same direction: it trains a process reward model to score every step, which adds verifier training as a cost~\cite{xu2025fullstepdpo}.
+
+Preference optimization therefore helps mathematics mainly when its preferences are themselves derived from correctness. That blurs the line between our first two method families, and we return to it in Section~\ref{sec:discussion}.
+
+\subsection{Verifiable Rewards Raise Single-Attempt Accuracy}
+
+DeepSeek-R1-Zero applies GRPO directly to DeepSeek-V3-Base without a preliminary SFT stage. Its reward adds an accuracy check and a format check with equal weight; the authors avoid neural reward models for reasoning because of reward hacking~\cite[Sec.~2.2]{deepseek2026r1}. Each training step uses 32 questions with 16 sampled responses each, for 10,400 steps~\cite[Sec.~2.1]{deepseek2026r1}. Over this run, pass@1 on AIME 2024 rises from 15.6\% to 77.9\%, and majority voting over 16 responses reaches 86.7\%~\cite[Fig.~1]{deepseek2026r1}. Average response length on the training set grows steadily over the same run~\cite[Fig.~1(b)]{deepseek2026r1}, so part of the gain is bought with more tokens per attempt, a cost that pass@1 does not record.
+
+The report also describes how the model's behavior changes. Reflective phrases such as ``wait'' become more frequent during training, and the authors present an intermediate output in which the model stops, flags its own error and restarts as an ``aha moment''~\cite[Sec.~2.3]{deepseek2026r1}. Lambert cautions against reading such wording, or longer outputs alone, as proof of more reliable reasoning~\cite{lambert2025rlhf}; the evidence for that lies in the benchmark gains, not in the vocabulary. R1-Zero's outputs were also hard to read and mixed languages. A language-consistency reward fixes this at a small cost: mathematical performance stays comparable while coding performance degrades slightly~\cite[Suppl.~B.6]{deepseek2026r1}. RLVR is not limited to very large models either. Qwen2-Math-7B, released before the first commercial reasoning model, reaches 22.3\% on AIME 2024 after about 10,000 policy-gradient steps, against 7.9\% for its instruction-tuned version~\cite[Suppl.~F.1]{deepseek2026r1}.
+
+The full DeepSeek-R1 adds cold-start SFT, reasoning-oriented RL, rejection sampling with a second SFT stage and the final mixed-reward RL stage~\cite[Sec.~3]{deepseek2026r1}. Its total gain therefore cannot be credited to one mechanism. The report puts training at 101,000 H800 GPU-hours for R1-Zero, 5,000 for creating SFT data and 41,000 for R1, or 147,000 in total~\cite[Suppl.~B.4.4, Table~7]{deepseek2026r1}. On AIME 2024 the final model reaches 79.8\% pass@1, 90.0\% pass@64 and 86.7\% with majority voting over 64 samples~\cite[Suppl.~D.1 and E.4]{deepseek2026r1}.
+
+Yue et al.\ ask what such training does to coverage. They train Qwen2.5-7B with GRPO on 2,000 Omni-MATH problems and test on 821 held-out ones~\cite[Sec.~4.3]{yue2025rl}. Pass@1 rises from 10.2\% to 25.1\%, 27.1\% and 28.3\% after 150, 300 and 450 steps, while pass@256 falls from 69.1\% to 68.3\%, 66.6\% and 63.9\%~\cite[Table~4]{yue2025rl}. The curves cross near $k=64$ (Fig.~\ref{fig:passk}). Below that budget the trained model is better; above it the base model solves more problems. The authors read this as RLVR concentrating probability on solution paths the base model could already reach, not as adding new ones. This is one model and one benchmark, but it is a controlled comparison with a shared starting point, which DeepSeek-R1 does not provide.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=\columnwidth, height=4.6cm,
+  xmode=log, log basis x=2,
+  xtick={1,2,4,8,16,32,64,128,256},
+  xticklabels={1,2,4,8,16,32,64,128,256},
+  xlabel={Samples per problem $k$}, ylabel={Pass@$k$ (\%)},
+  ymin=0, ymax=75, ytick={0,20,40,60},
+  label style={font=\footnotesize}, tick label style={font=\scriptsize},
+  legend style={font=\scriptsize, at={(0.97,0.03)}, anchor=south east, draw=none, fill=none},
+  grid=major, grid style={gray!20}
+]
+\addplot[mark=o, mark size=1.3pt, gray!70!black, thick] coordinates {(1,10)(2,17)(4,25)(8,33)(16,41)(32,49)(64,57)(128,64)(256,69)};
+\addlegendentry{Qwen2.5-7B base}
+\addplot[mark=*, mark size=1.3pt, blue!70!black, thick] coordinates {(1,30)(2,35)(4,40)(8,44)(16,49)(32,53)(64,56)(128,61)(256,64)};
+\addlegendentry{after 450 GRPO steps}
+\end{axis}
+\end{tikzpicture}
+\caption{Pass@$k$ on Omni-MATH-Test before and after RLVR training. The trained model wins at small $k$; the base model covers more problems at large $k$. Values read from Yue et al.~\cite{yue2025rl}, rounded to whole percentages.}
+\label{fig:passk}
+\end{figure}
+
+\subsection{Distillation as a Comparison Point}
+
+DeepSeek-R1 also tests whether a smaller model gains more from its own RL or from imitating a stronger one. Qwen2.5-32B trained with large-scale RL for over 10,000 steps reaches 47.0\% pass@1 and 60.0\% cons@64 on AIME 2024. The same base model fine-tuned only with SFT on 800,000 samples generated by DeepSeek-R1 reaches 72.6\% and 83.3\%~\cite[Suppl.~F.1]{deepseek2026r1}. Distillation is cheap for the student, but it presupposes a teacher whose training cost 147,000 GPU-hours. A cost comparison between the two routes has to count that.
+
+\subsection{Long Reasoning as Built-In Test-Time Computation}
+
+RLVR blurs the line between training and inference in one more way: the trained model spends more inference tokens by itself. On a collection of 2024 competition problems, DeepSeek-R1 solves 61.8\% in a single attempt using 8,793 thinking tokens on average, with fewer than 7,000 on easy problems and more than 18,000 on the hardest~\cite[Suppl.~E.4]{deepseek2026r1}. A non-reasoning model cannot buy the same gain by sampling more. With majority voting over 64 samples, GPT-4o rises only from 9.3\% to 13.4\% on AIME 2024~\cite[Suppl.~E.4]{deepseek2026r1}. The authors attribute the difference to sequential reasoning that can backtrack, whereas independent samples repeat the same mistakes. For our comparison this means that a pass@1 number for a reasoning model already contains test-time computation, which Section~\ref{sec:background}'s definitions do not show. Comparing such a model at ``one attempt'' with a conventional model at ``one attempt'' compares very different budgets.
+
+\subsection{Test-Time Computation Improves the Selected Answer}
+
+Snell et al.\ study search and revision with PaLM~2-S* on the 500-problem MATH test split and group problems into five difficulty levels by the base model's pass@1~\cite[Secs.~3--4]{snell2024scaling}. With a PRM as verifier, beam search beats best-of-$N$ at small budgets and on the medium levels 3 and 4. On the easy levels it degrades as the budget grows, which the authors attribute to search exploiting errors in the PRM. On the hardest level, neither method helps much~\cite[Sec.~5.3, Fig.~3]{snell2024scaling}.
+
+The verifier itself is a source of error. Snell et al.\ first tried a PRM trained on the human step labels released by Lightman et al.~\cite{lightman2024verify}, but found it easy to exploit even with plain best-of-$N$, which they attribute to the shift between the GPT-4 samples in that data and their PaLM~2 outputs. They instead train the PRM without human labels, estimating each step's correctness from Monte Carlo rollouts, so its scores approximate the chance that the base model will still reach a correct answer, not the logical validity of the step~\cite[Sec.~5.1]{snell2024scaling}. They also charge lookahead search for its extra rollouts, $N(k+1)$ samples for $k$ lookahead steps, and under that accounting it underperforms plain beam search~\cite[Sec.~5.3]{snell2024scaling}.
+
+Sequential revision needs a model fine-tuned to correct its own earlier attempts. Used naively, it converts about 38\% of correct answers back into incorrect ones, so the final answer must be chosen from the sequence by voting or a verifier~\cite[Sec.~6.1]{snell2024scaling}. Easy problems benefit most from purely sequential revision; harder ones from a mix of sequential and parallel sampling~\cite[Sec.~6.2]{snell2024scaling}. Choosing the best strategy per difficulty level, a policy the authors call compute-optimal, outperforms parallel best-of-$N$ with up to four times fewer generations: 64 instead of 256 for revisions~\cite[Fig.~8]{snell2024scaling}, and nearly 16 instead of 64 for PRM search~\cite[Fig.~4]{snell2024scaling}.
+
+These savings leave out one cost. Assigning a problem to a difficulty level in practice means averaging verifier scores over 2,048 samples per problem, and the authors exclude this from their accounting~\cite[Sec.~3.2, Suppl.~C]{snell2024scaling}. They argue that the same samples could also serve the search itself, which would make the overhead smaller than it looks. Even so, the curves show what is possible once difficulty is known, not the end-to-end cost.
+
+Snell et al.\ also compare a small model with extra inference against a roughly 14 times larger model under matched FLOPs~\cite[Sec.~7, Fig.~9]{snell2024scaling}. Extra inference wins on easy and medium problems when the expected inference load is small relative to pretraining. On the hardest problems, or when inference tokens greatly outnumber pretraining tokens, scaling the model is the better use of compute.
+
+Zhang et al.\ probe the boundary between training and inference from the other side~\cite{zhang2026whatrl}. They decode with Qwen3-4B-Base and substitute the RL-trained model's token only where the two models' greedy choices differ, about 4\% of positions. This recovers 90.5\% of the RL model's pass@1 gain on 120 AIME problems. At $k=256$ it solves 67.5\% of problems against 61.4\% for the RL model. The authors stress that this compares equal attempt counts, not equal compute, because both models run at every step. The study is a v1 preprint from October 2026 and has not been peer reviewed.
+
+% ---------------------------------------------------------------
+\section{Comparison and Discussion}\label{sec:discussion}
+
+\begin{table*}[t]
+\caption{What each method rewards, which outcome it moves, and what it costs}
+\label{tab:comparison}
+\centering
+\footnotesize
+\renewcommand{\arraystretch}{1.15}
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.3cm} >{\raggedright\arraybackslash}p{3.4cm} >{\raggedright\arraybackslash}p{3.6cm} >{\raggedright\arraybackslash}p{3.6cm} >{\raggedright\arraybackslash}p{3.2cm}@{}}
+\toprule
+& Preference learning & Verifiable rewards (RLVR) & Test-time computation & Distillation \\
+\midrule
+Signal & Comparative judgments, human or AI~\cite{lambert2025rlhf,deepseek2026r1} & Rule-based answer and format check~\cite{deepseek2026r1} & Verifier score or vote among candidates~\cite{snell2024scaling} & Teacher outputs~\cite{deepseek2026r1} \\
+Acts during & Training & Training & Inference & Training \\
+Outcome moved & Assistant benchmarks; little on AIME (78.1\% to 79.8\%)~\cite{deepseek2026r1} & Pass@1 (15.6\% to 77.9\%)~\cite{deepseek2026r1}; may cut pass@256 (69.1\% to 63.9\%)~\cite{yue2025rl} & Selected-answer accuracy at fixed generation budgets~\cite{snell2024scaling} & Pass@1 72.6\% vs 47.0\% for RL on the same base~\cite{deepseek2026r1} \\
+Main failure mode & Reward hacking of the learned reward~\cite{deepseek2026r1} & Narrower coverage at large $k$~\cite{yue2025rl} & Verifier exploitation; revisions that break correct answers~\cite{snell2024scaling} & Bounded by the teacher~\cite{deepseek2026r1} \\
+Cost not in the headline & Preference data and reward model & 147,000 GPU-hours for R1~\cite{deepseek2026r1}; longer responses & 2,048 samples per problem for difficulty~\cite{snell2024scaling} & The teacher's own training \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:comparison} summarizes the three methods along the dimensions of our sub-questions, with distillation as a reference point.
+
+\textbf{The outcomes diverge.} Reading the studies through the three outcomes shows that a gain in one does not imply a gain in the others. Yue et al.\ give the cleanest case: after 450 GRPO steps the model is almost three times as likely to solve a problem in one attempt, yet it covers fewer problems with 256 attempts than the model it started from~\cite{yue2025rl}. A paper that reported only pass@1 would call this an unqualified improvement. For Step-DPO we cannot tell, because the ablation reports final-answer accuracy and no pass@$k$ curve~\cite{lai2024stepdpo}.
+
+\textbf{Selection leaves headroom, but the evidence is thin.} For the final DeepSeek-R1 on AIME 2024, pass@64 is 90.0\% and majority voting over the same budget returns 86.7\%~\cite{deepseek2026r1}. AIME 2024 has 30 problems, so this gap is a single problem. It shows that headroom can exist, not how large it typically is. Snell et al.\ give the more informative picture on 500 MATH problems: search helps on medium problems and can hurt on easy ones, because a stronger optimizer exploits verifier errors~\cite{snell2024scaling}.
+
+\textbf{The useful distinction is the signal, not the method family.} Our sample suggests that the line between preference learning and RLVR matters less than whether the feedback tracks correctness. Preference rewards judged by another model improved assistant benchmarks and left AIME nearly flat~\cite{deepseek2026r1}. Step-DPO improved MATH, but its ``preferences'' are correctness labels at the step level~\cite{lai2024stepdpo}. A rule-based check gives the most reliable signal where answers can be checked, and the least information about which step failed~\cite{lightman2024verify,deepseek2026r1}.
+
+\textbf{Costs arrive at different times and in different units.} Training cost is paid once and amortized over every query the model serves; inference cost recurs per query. Equal sample counts can still hide unequal compute. Zhang et al.\ run two models at every decoding step~\cite{zhang2026whatrl}, lookahead search samples extra steps per expansion~\cite{snell2024scaling}, and R1-style models spend more tokens per attempt as training proceeds~\cite{deepseek2026r1}. Snell et al.'s FLOPs-matched analysis is the only one in our sample that puts training and inference on one scale, and its answer depends on the expected ratio of inference to pretraining tokens~\cite{snell2024scaling}.
+
+\textbf{Limits of the evidence.} Several features of the sample limit how far these conclusions reach. All numbers are reported by the authors and were not reproduced. The benchmarks are small: AIME 2024 has 30 problems and Zhang et al.\ use 120, so differences of a few points correspond to one or two problems. Snell et al.\ study a single model family on one benchmark~\cite{snell2024scaling}. DeepSeek-R1 removes benchmark text by 10-gram matching, and the authors acknowledge that this cannot exclude paraphrased test problems from benchmarks released before 2024~\cite[Suppl.~D.1]{deepseek2026r1}. Finally, our sample is purposive and small; a systematic search might find studies that answer the open question below.
+
+\textbf{Sub-question 3 remains open.} No study in our sample evaluates a base checkpoint and its post-trained version with the same selection rule across matched inference budgets. Yue et al.\ compare checkpoints but report only pass@$k$~\cite{yue2025rl}; Snell et al.\ vary search but keep one model~\cite{snell2024scaling}; DeepSeek-R1 reports voting for the trained model only~\cite{deepseek2026r1}. The available evidence therefore cannot say whether post-training makes search more valuable, less valuable, or redundant. Yue et al.'s crossover at $k=64$ is a reason to suspect the answer depends on the budget.
+
+% ---------------------------------------------------------------
+\section{Conclusion and Future Work}\label{sec:conclusion}
+
+The three methods improve different things. Verifiable rewards produce large gains in single-attempt accuracy on mathematics, but in the one controlled comparison we found, they also reduced coverage at large sampling budgets. Preference learning mainly improves assistant quality and helps mathematics when its preferences are derived from correctness. Test-time search and revision improve the answer that is finally selected, with savings that depend on problem difficulty and exclude the cost of estimating it. Answering our research question therefore requires naming the outcome: ``improves reasoning'' means something different for each method.
+
+The question we could not answer is whether post-training changes how much search helps. We propose a controlled study to settle it. Start from one base checkpoint and train a step-level preference variant and an RLVR variant on the same problems. Evaluate all three checkpoints with the same selection rules, majority voting and a fixed verifier, at several matched inference budgets. Report pass@1, pass@$k$ and selected-answer accuracy at each budget, counting every model call used to generate, route or select responses, and report latency separately. Training cost should be reported alongside but kept separate, because its cost per query depends on how many queries the model serves.
+
+Two further problems remain open. A single accounting unit that covers training and inference, as Snell et al.\ attempt with FLOPs~\cite{snell2024scaling}, would make the methods directly comparable. And every method reviewed here relies on checkable answers; how far the findings carry over to domains without a reference answer is unknown.
+
+\section*{Acknowledgment}
+\todo{State exactly which AI tools were used and for what, e.g.\ drafting, literature search, reference checking, revision.}
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
