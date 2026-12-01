@@ -72,8 +72,8 @@ into the same folder is refused, so mixed runs cannot happen by accident.
 ## How to run
 
 **Colab:** open `colab.ipynb` in Colab
-([link](https://colab.research.google.com/github/Nikolaj2127/Emerging-Topics-in-Machine-Learning-and-AI/blob/main/experiments/base-vs-rl-token-budget/colab.ipynb),
-works once merged into `main`), pick a GPU runtime, and run the cells top to bottom. Results go to
+([link](https://colab.research.google.com/github/Nikolaj2127/Emerging-Topics-in-Machine-Learning-and-AI/blob/main/experiments/base-vs-rl-token-budget/colab.ipynb)),
+pick a GPU runtime, and run the cells top to bottom. Results go to
 Google Drive, so after a disconnect you just run the cells again.
 
 **Command line** (any machine with a CUDA GPU):
