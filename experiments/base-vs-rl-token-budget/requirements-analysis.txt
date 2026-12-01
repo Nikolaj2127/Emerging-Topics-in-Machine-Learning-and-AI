@@ -1,0 +1,5 @@
+# Everything except vLLM: enough to grade, analyse and run the tests on a laptop.
+math-verify[antlr4_13_2]>=0.7
+numpy
+matplotlib
+pytest
