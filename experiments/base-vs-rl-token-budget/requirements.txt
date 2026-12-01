@@ -1,0 +1,11 @@
+# Sampling (GPU). Install vllm first in a fresh runtime; it pins its own torch/transformers.
+vllm>=0.8
+# Grading and analysis (CPU is enough)
+math-verify[antlr4_13_2]>=0.7
+numpy
+matplotlib
+pytest
+# Optional PRM scoring (score_prm.py); bitsandbytes only for --load-in-4bit on a 16 GB GPU
+# transformers>=4.40
+# accelerate
+# bitsandbytes
