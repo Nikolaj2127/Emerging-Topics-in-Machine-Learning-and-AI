@@ -1,11 +1,10 @@
-% Seminar paper, Topic 6 (revised draft, 2026-11-30).
+% Seminar paper, Topic 6 (revised draft, 2026-12-01).
 % Build: pdflatex main && bibtex main && pdflatex main && pdflatex main
 %
-% Before submitting (red text in the PDF marks placeholders):
-%  - Fill the author block and the Acknowledgment (AI-use statement).
+% Before submitting:
 %  - Section III describes the studies as hand-picked. If a database search was
 %    actually run, replace that paragraph with the real queries, date and hit counts.
-%  - Check the page count stays between 6 and 8 after filling placeholders.
+%  - Check the page count stays between 6 and 8.
 %
 % Locators (Sec., Table, Fig., Suppl.) follow the versions we read, named in each
 % reference: DeepSeek-R1 arXiv v2, Snell et al. arXiv v1, Yue et al. arXiv v5,
@@ -23,8 +22,6 @@
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.17}
 
-% Placeholders that must be filled before submission are printed in red.
-\newcommand{\todo}[1]{\textcolor{red}{[#1]}}
 
 \begin{document}
 
@@ -32,10 +29,9 @@
 What Preference Learning, Verifiable Rewards and\\
 Test-Time Computation Each Improve}
 
-\author{\IEEEauthorblockN{\todo{Author names}}
+\author{\IEEEauthorblockN{Nicolas Nichtawitz and Abdul Rafay Mohammed}
 \IEEEauthorblockA{\textit{Seminar Emerging Topics in Machine Learning and AI, WS 2026/27}\\
-\todo{University} \\
-\todo{email}}}
+Ludwig Maximilian University of Munich}}
 
 \maketitle
 
@@ -247,7 +243,7 @@ The question we could not answer is whether post-training changes how much searc
 Two further problems remain open. A single accounting unit that covers training and inference, as Snell et al.\ attempt with FLOPs~\cite{snell2025scaling}, would make the methods directly comparable. And every method reviewed here relies on checkable answers; how far the findings carry over to domains without a reference answer is unknown.
 
 \section*{Acknowledgment}
-\todo{State exactly which AI tools were used and for what, e.g.\ drafting, literature search, reference checking, revision.}
+Claude Opus 5.5 and Claude Fable 5.2 were used for refinement, idea collection and outline recommendations.
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
