@@ -21,6 +21,10 @@ from common import (DEFAULT_RESULTS, MODELS, PROMPT_TEMPLATES, append_jsonl, don
 from grading import cluster_answers, grade
 
 
+# ChatML control tokens: the end of the assistant turn, or the start of a new turn.
+STOP_TOKENS = ("<|im_end|>", "<|im_start|>", "<|endoftext|>")
+
+
 # --------------------------------------------------------------------------- #
 # Backends
 # --------------------------------------------------------------------------- #
@@ -42,12 +46,22 @@ class VLLMBackend:
             enable_prefix_caching=True,
             seed=0,
         )
+        # End generation at the end of the assistant turn. The base model was never trained
+        # to emit <|im_end|> as EOS, so without this it keeps writing new fake "user" and
+        # "assistant" turns (with their own \boxed{} answers) until max_tokens. That inflates
+        # token counts and makes the last-\boxed{} extraction grade the wrong answer.
+        tok = self.llm.get_tokenizer()
+        self.stop_token_ids = sorted({
+            i for t in STOP_TOKENS
+            if isinstance(i := tok.convert_tokens_to_ids(t), int) and i != tok.unk_token_id and i >= 0
+        })
+        print(f"stop_token_ids: {self.stop_token_ids}")
 
     def generate(self, prompts: list[str], seeds: list[int], n: int, temperature: float,
                  top_p: float, max_tokens: int) -> list[list[dict]]:
         params = [
             self.vllm.SamplingParams(n=n, temperature=temperature, top_p=top_p,
-                                     max_tokens=max_tokens, seed=s)
+                                     max_tokens=max_tokens, seed=s, stop_token_ids=self.stop_token_ids)
             for s in seeds
         ]
         outs = self.llm.generate(prompts, params)
@@ -93,7 +107,8 @@ def run(model_key: str, results_dir: Path, n_problems: int | None, subset_seed: 
 
     config = dict(model=spec.hf_id, template=spec.template, n_problems=len(problems),
                   subset_seed=subset_seed, n_samples=n_samples, temperature=temperature,
-                  top_p=top_p, max_tokens=max_tokens, max_model_len=max_model_len, seed=seed)
+                  top_p=top_p, max_tokens=max_tokens, max_model_len=max_model_len, seed=seed,
+                  stop_tokens=list(STOP_TOKENS))
     cfg_path = out_path.parent / "config.json"
     if cfg_path.exists():
         old = json.loads(cfg_path.read_text())
@@ -145,9 +160,14 @@ def run(model_key: str, results_dir: Path, n_problems: int | None, subset_seed: 
             n_tok += sum(rec["n_tokens"])
         append_jsonl(out_path, records)
         el = time.time() - t0
-        acc = sum(sum(r["correct"]) for r in records) / max(1, sum(len(r["correct"]) for r in records))
+        n_s = max(1, sum(len(r["correct"]) for r in records))
+        acc = sum(sum(r["correct"]) for r in records) / n_s
+        mean_len = sum(sum(r["n_tokens"]) for r in records) / n_s
+        trunc = sum(f == "length" for r in records for f in r["finish"]) / n_s
+        left_min = (len(todo) - c - len(chunk)) * el / (c + len(chunk)) / 60
         print(f"[{model_key}] {c + len(chunk)}/{len(todo)} problems | chunk acc {acc:.3f} | "
-              f"{n_tok / max(el, 1e-9):.0f} tok/s | {el / 60:.1f} min")
+              f"mean {mean_len:.0f} tok/answer | truncated {trunc:.1%} | "
+              f"{n_tok / max(el, 1e-9):.0f} tok/s | {el / 60:.1f} min | ~{left_min:.0f} min left")
     return out_path
 
 
