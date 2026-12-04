@@ -16,7 +16,8 @@ def fake_dataset(monkeypatch):
 
 class CountingBackend(sample.FakeBackend):
     def __init__(self, fail_after=None):
-        golds = {sample.PROMPT_TEMPLATES["qwen_math"](p["problem"]): p["answer"] for p in PROBLEMS}
+        template = sample.PROMPT_TEMPLATES[sample.MODELS["base"].template]
+        golds = {template(p["problem"]): p["answer"] for p in PROBLEMS}
         super().__init__(p_correct=0.7, golds=golds)
         self.calls = 0
         self.fail_after = fail_after

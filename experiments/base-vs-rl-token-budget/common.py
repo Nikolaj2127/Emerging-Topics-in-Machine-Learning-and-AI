@@ -30,11 +30,13 @@ class ModelSpec:
 # sail/Qwen2.5-Math-1.5B-Oat-Zero: model card states "Base model: Qwen/Qwen2.5-Math-1.5B",
 # trained with Dr. GRPO on MATH level 3-5 questions with the Qwen-Math template
 # (Liu et al., 2025, "Understanding R1-Zero-Like Training", arXiv:2503.20783).
-# The authors' evaluate_model.py evaluates both checkpoints with the same
-# qwen_math template, so the comparison below uses one prompt for both models.
+# The RL model gets the qwen_math template it was trained with. The base model gets the
+# bare question: with the qwen_math template it mostly repeats the question (27% pass@1 in
+# our run of 2026-12-04; Liu et al., Table 1, report 33.0% with this template and 61.8%
+# without a template on MATH-500).
 MODELS: dict[str, ModelSpec] = {
-    "base": ModelSpec("base", "Qwen/Qwen2.5-Math-1.5B", "Base (Qwen2.5-Math-1.5B)", "qwen_math"),
-    "rl": ModelSpec("rl", "sail/Qwen2.5-Math-1.5B-Oat-Zero", "RL-zero (Oat-Zero-1.5B)", "qwen_math"),
+    "base": ModelSpec("base", "Qwen/Qwen2.5-Math-1.5B", "Base model", "none"),
+    "rl": ModelSpec("rl", "sail/Qwen2.5-Math-1.5B-Oat-Zero", "RL model", "qwen_math"),
 }
 
 
@@ -53,7 +55,12 @@ def apply_qwen_math_template(question: str) -> str:
     )
 
 
-PROMPT_TEMPLATES = {"qwen_math": apply_qwen_math_template}
+def apply_no_template(question: str) -> str:
+    """The bare question, without system prompt or chat markers."""
+    return question
+
+
+PROMPT_TEMPLATES = {"qwen_math": apply_qwen_math_template, "none": apply_no_template}
 
 
 # --------------------------------------------------------------------------- #
