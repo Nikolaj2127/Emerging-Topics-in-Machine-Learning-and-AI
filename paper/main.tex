@@ -254,22 +254,29 @@ Samples without boxed answer & 10.6\% & 6.8\% & 1.2\% \\
 \end{table}
 
 \begin{table}[t]
-\caption{Majority-vote accuracy in percent by number of samples. Difference: RL model minus base model in percentage points, with pointwise 95\% bootstrap interval. Values are averages over 100 random orderings, so the first row differs slightly from pass@1 in Table~\ref{tab:pilot}.}
+\caption{Majority-vote accuracy in percent by number of samples, averaged over 100 random orderings. Difference: RL model minus base model in percentage points, with pointwise 95\% bootstrap interval.}
 \label{tab:pilot-tokens}
 \centering
 \footnotesize
-\setlength{\tabcolsep}{3pt}
-\begin{tabular}{@{}rrrlrl@{}}
+\begin{tabular}{@{}rrrl@{}}
 \toprule
-& Base & \multicolumn{2}{c}{RL model, question} & \multicolumn{2}{c}{RL model, template} \\
-Samples & & & Difference & & Difference \\
+Samples & Base model & RL model & Difference \\
 \midrule
-1 & 61.9 & 70.6 & 8.7 [6.0, 11.6] & 76.6 & 14.7 [10.6, 18.8] \\
-2 & 66.6 & 73.3 & 6.7 [4.3, 9.4] & 76.6 & 10.0 [6.4, 14.1] \\
-4 & 73.1 & 77.1 & 4.0 [1.7, 6.5] & 78.5 & 5.4 [1.8, 9.3] \\
-8 & 77.4 & 78.9 & 1.5 [$-$1.6, 4.7] & 79.9 & 2.5 [$-$1.5, 6.8] \\
-16 & 79.6 & 79.6 & 0.0 [$-$3.5, 3.7] & 80.7 & 1.1 [$-$2.8, 5.1] \\
-32 & 79.0 & 80.0 & 1.0 [$-$3.0, 6.0] & 82.0 & 3.0 [$-$2.0, 8.0] \\
+\multicolumn{4}{@{}l}{\emph{Both models with the bare question}} \\
+1 & 61.9 & 70.6 & \phantom{1}8.7 [6.0, 11.6] \\
+2 & 66.6 & 73.3 & \phantom{1}6.7 [4.3, 9.4] \\
+4 & 73.1 & 77.1 & \phantom{1}4.0 [1.7, 6.5] \\
+8 & 77.4 & 78.9 & \phantom{1}1.5 [$-$1.6, 4.7] \\
+16 & 79.6 & 79.6 & \phantom{1}0.0 [$-$3.5, 3.7] \\
+32 & 79.0 & 80.0 & \phantom{1}1.0 [$-$3.0, 6.0] \\
+\midrule
+\multicolumn{4}{@{}l}{\emph{RL model with its chat template}} \\
+1 & 61.9 & 76.6 & 14.7 [10.6, 18.8] \\
+2 & 66.6 & 76.6 & 10.0 [6.4, 14.1] \\
+4 & 73.1 & 78.5 & \phantom{1}5.4 [1.8, 9.3] \\
+8 & 77.4 & 79.9 & \phantom{1}2.5 [$-$1.5, 6.8] \\
+16 & 79.6 & 80.7 & \phantom{1}1.1 [$-$2.8, 5.1] \\
+32 & 79.0 & 82.0 & \phantom{1}3.0 [$-$2.0, 8.0] \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -278,7 +285,7 @@ Samples & & & Difference & & Difference \\
 \centering
 \begin{tikzpicture}
 \begin{axis}[
-  width=\columnwidth, height=4.3cm,
+  width=\columnwidth, height=4.0cm,
   xmode=log, log basis x=2,
   xtick={1,2,4,8,16,32},
   xticklabels={1,2,4,8,16,32},
@@ -296,24 +303,24 @@ Samples & & & Difference & & Difference \\
 \addlegendentry{RL model, template}
 \end{axis}
 \end{tikzpicture}
-\caption{Pass@$k$ in the pilot experiment on 100 MATH-500 problems. The base model receives the bare question, the RL model the bare question or its chat template.}
+\caption{Pass@$k$ in the pilot experiment. The RL model receives the bare question or its chat template.}
 \label{fig:pilot-passk}
 \end{figure}
 
 \textbf{Results.} Table~\ref{tab:pilot} and Fig.~\ref{fig:pilot-passk} summarize the three runs. With the same prompt, the RL model solves 70.5\% of the problems in one attempt and the base model 61.6\%, a paired difference of 9.0 points with interval [6.4, 11.6]. The difference shrinks as $k$ increases and is 1.8 points [$-$0.2, 3.8] at $k=4$. From $k=8$ on the base model is nominally ahead, by 3.0 points at $k=32$, but the interval [$-$8.0, 2.0] includes zero. With the chat template the RL model reaches 76.4\% in one attempt, 14.8 points [10.7, 19.5] above the base model, and the same 91.0\% at $k=32$. Under neither prompt does the RL model cover more problems than the base model with 32 samples. This is a weaker form of the pattern reported by Yue et al.
 
-Table~\ref{tab:pilot-tokens} gives majority-vote accuracy for each number of samples. One sample has about 650 tokens in all three runs, so the same number of samples means nearly the same number of generated tokens. With the same prompt, the lead of the RL model falls from 8.7 points with one sample to 4.0 points with 4 samples. With 8 or more samples the interval includes zero. The template run shows the same course from a higher start, 14.7 points with one sample and 5.4 points with 4. The comparison at fixed token counts, measure (iii), extends from 515 to 3,331 tokens for the same prompt, where 6.5 samples of each model vote on average. The RL model leads by 8.3 points [5.7, 11.0] at 515 tokens, by 7.3 points [4.6, 9.8] at about 1,000 tokens and by 3.5 points [1.0, 6.2] at 3,331 tokens. Each of the 12 intervals lies above zero. With the template the corresponding leads are 13.2, 10.1 and 4.1 points, with all intervals above zero. At the smallest token count the first sample exceeds the count in about half of the orderings of every run and votes alone. Under both prompts, majority voting reduces the lead of the RL model at the same number of generated tokens. Up to about seven samples per problem the lead is distinguishable from zero, and with 8 or more samples it is not.
+Table~\ref{tab:pilot-tokens} gives majority-vote accuracy for each number of samples. One sample has about 650 tokens in all three runs, so the same number of samples means nearly the same number of generated tokens. With the same prompt, the lead of the RL model falls from 8.7 points with one sample to 4.0 points with 4 samples. With 8 or more samples the interval includes zero. The template run shows the same course from a higher start. The comparison at fixed token counts, measure (iii), extends from 515 to 3,331 tokens for the same prompt, where 6.5 samples of each model vote on average. The RL model leads by 8.3 points [5.7, 11.0] at 515 tokens, by 7.3 points [4.6, 9.8] at about 1,000 tokens and by 3.5 points [1.0, 6.2] at 3,331 tokens. Each of the 12 intervals lies above zero. With the template the corresponding leads are 13.2, 10.1 and 4.1 points, with all intervals above zero. At the smallest token count the first sample exceeds the count in about half of the orderings of every run and votes alone. Under both prompts, majority voting reduces the lead of the RL model at the same number of generated tokens. Up to about seven samples per problem the lead is distinguishable from zero, and with 8 or more samples it is not.
 
 \textbf{Training and inference in one unit.} Following Snell et al., we count $2N$ FLOPs per generated token and $6N$ per training token for $N$ parameters~\cite[Sec.~7]{snell2025scaling}. The base model needs 4 votes (73.1\%, 2,586 tokens) to reach the single-sample accuracy of the RL model with the same prompt (70.6\%, 648 tokens), and 8 votes (77.4\%, 5,173 tokens) to reach that of the template run (76.6\%, 642 tokens). The RL model saves about 1,900 or 4,500 tokens per query. Liu et al.\ sample 8 responses per training question~\cite[App.~G]{liu2025understanding}. If we assume that these have the pilot's mean length of 640 tokens, one training question costs $8 \cdot 640 \cdot (2N+6N)$ FLOPs, the equivalent of the saving on 10.6 or 4.5 queries. For the 20 passes over at most 12,000 MATH questions in the authors' released training command, RL training is the cheaper option beyond about 2.5 million or 1.1 million queries, with prompt tokens ignored.
 
-\textbf{Limitations.} The RL model was trained with the chat template and the base model cannot use it, so neither run isolates the effect of training. The base model gives no boxed answer in 10.6\% of its samples, the RL model in 6.8\% with the same prompt and in 1.2\% with the template. These samples count as incorrect and cast no vote, which favors the RL model. The comparison at fixed token counts covers at most about seven samples per problem, because the largest usable token count is set by the problem with the shortest answers. The planned main comparison at about eight times the median answer length could not be evaluated. All three runs generate answers of nearly equal length, so equal token counts and equal numbers of attempts nearly coincide here. The experiment does not test whether the longer answers of other trained models change the comparison. With 100 problems, differences of one to three points, such as those after 32 votes, lie within sampling noise. The experiment covers one pair of small models and one sampling setting, and no learned verifier was applied.
+\textbf{Limitations.} The RL model was trained with the chat template and the base model cannot use it, so neither run isolates the effect of training. The base model gives no boxed answer in 10.6\% of its samples, the RL model in 6.8\% with the same prompt and in 1.2\% with the template. These samples count as incorrect and cast no vote, which favors the RL model. The comparison at fixed token counts covers at most about seven samples per problem, because the largest usable token count is set by the problem with the shortest answers. The planned main comparison at about eight times the median answer length could not be evaluated. All three runs generate answers of nearly equal length, so equal token counts and equal numbers of attempts nearly coincide here. With 100 problems, differences of one to three points, such as those after 32 votes, lie within sampling noise. The experiment covers one pair of small models and one sampling setting, and no learned verifier was applied.
 
 % ---------------------------------------------------------------
 \section{Conclusion and Future Work}\label{sec:conclusion}
 
 The three methods improve different outcome measures. Verifiable rewards produce large gains in single-attempt accuracy on mathematics, but in two comparisons from a shared starting checkpoint they also reduced or eliminated the coverage advantage at large numbers of samples. In the reviewed sample, preference learning improves mathematical accuracy by one to two points when preferences are derived from correctness. Whether general preference rewards contribute cannot be decided from the single stage available. Test-time search and revision improve the selected answer, with savings that depend on problem difficulty and exclude the cost of estimating it. An answer to the research question therefore has to specify the outcome measure, since ``improved reasoning'' refers to a different quantity for each method.
 
-For the third sub-question, the pilot experiment provides an initial result for one pair of models. At the same number of generated tokens per problem, the RL model is more accurate under majority voting at every token count tested, up to about 3,300 tokens or about seven samples per problem. This holds with the same prompt for both models and with the chat template for the RL model. Its lead decreases as more tokens are generated, the difference with 8 or more votes lies within sampling noise, and its pass@32 is not higher than that of the base model. The data are consistent with a lead that disappears at larger token counts. Since the two models produce answers of nearly equal length, the result does not show how post-training that lengthens answers, as in DeepSeek-R1, changes this comparison, and the effect of a learned verifier remains untested. A complete study would start from one base checkpoint, train a step-level preference variant and an RLVR variant on the same problems, and evaluate all three checkpoints with majority voting and a fixed learned verifier at several fixed numbers of generated tokens, counting every model call used for generation and selection and reporting training cost separately.
+For the third sub-question, the pilot experiment provides an initial result for one pair of models. At the same number of generated tokens per problem, the RL model is more accurate under majority voting at every token count tested, up to about 3,300 tokens or about seven samples per problem, under both prompts. Its lead decreases as more tokens are generated, the difference with 8 or more votes lies within sampling noise, and its pass@32 is not higher than that of the base model. The data are consistent with a lead that disappears at larger token counts. Since the two models produce answers of nearly equal length, the result does not show how post-training that lengthens answers, as in DeepSeek-R1, changes this comparison, and the effect of a learned verifier remains untested. A complete study would start from one base checkpoint, train a step-level preference variant and an RLVR variant on the same problems, and evaluate all three checkpoints with majority voting and a fixed learned verifier at several fixed numbers of generated tokens, counting every model call used for generation and selection and reporting training cost separately.
 
 Two further questions are open. A common accounting unit for training and inference, as Snell et al.\ use with FLOPs~\cite{snell2025scaling} and as estimated for the pilot in Section~\ref{sec:pilot}, would make the methods directly comparable if training details were reported in full. In addition, every method reviewed here relies on verifiable answers, and the extent to which the findings transfer to domains without reference answers is unknown.
 
