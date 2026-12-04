@@ -39,6 +39,19 @@ and it was trained with this template (Liu et al. show a mismatched template can
 artificially weak). A SimpleRL-Zoo checkpoint could be swapped in through `MODELS` in `common.py`, but
 check its template first.
 
+### Same prompt for both models
+
+`--model rl_bare` samples the RL model with the bare question, the prompt the base model gets.
+It writes to `results/rl_bare` and leaves the `rl` run as it is. Compare it with the base model by
+
+```
+python sample.py --model rl_bare --n-problems 100 --n-samples 32
+python analyze.py --models base rl_bare --out-name analysis_same_prompt
+```
+
+The RL model was trained with the Qwen-Math template, so this run evaluates it outside its
+training prompt. Report it next to the `rl` run, not in place of it.
+
 ## Data
 
 MATH-500 (the Lightman et al. 2023 test split of Hendrycks MATH), downloaded from

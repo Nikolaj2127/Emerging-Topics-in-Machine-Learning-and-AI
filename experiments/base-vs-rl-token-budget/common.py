@@ -37,7 +37,14 @@ class ModelSpec:
 MODELS: dict[str, ModelSpec] = {
     "base": ModelSpec("base", "Qwen/Qwen2.5-Math-1.5B", "Base model", "none"),
     "rl": ModelSpec("rl", "sail/Qwen2.5-Math-1.5B-Oat-Zero", "RL model", "qwen_math"),
+    # Same weights as "rl", prompted with the bare question like the base model, so that
+    # base vs rl_bare compares the two models under one prompt. Results go to their own
+    # folder (results/rl_bare) and leave the "rl" run untouched.
+    "rl_bare": ModelSpec("rl_bare", "sail/Qwen2.5-Math-1.5B-Oat-Zero", "RL model", "none"),
 }
+
+# The pair that analyze.py compares unless --models says otherwise.
+DEFAULT_PAIR = ("base", "rl")
 
 
 # --------------------------------------------------------------------------- #
