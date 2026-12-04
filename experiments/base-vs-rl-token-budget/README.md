@@ -20,9 +20,11 @@ It is a pilot: one model pair, one benchmark, one sampling setting. Report it as
 | RL-zero | [`sail/Qwen2.5-Math-1.5B-Oat-Zero`](https://huggingface.co/sail/Qwen2.5-Math-1.5B-Oat-Zero) | model card: "Base model: Qwen/Qwen2.5-Math-1.5B", Dr. GRPO on MATH level 3–5, Qwen-Math template (Liu et al., 2025, [arXiv:2503.20783](https://arxiv.org/abs/2503.20783)) |
 | verifier (optional) | [`Qwen/Qwen2.5-Math-PRM-7B`](https://huggingface.co/Qwen/Qwen2.5-Math-PRM-7B) | process reward model, step scores at `<extra_0>` separators |
 
-Both models get the identical **Qwen-Math chat template**, copied from the authors'
-[`evaluate_model.py`](https://github.com/sail-sg/understand-r1-zero/blob/main/evaluate_model.py),
-which evaluates both checkpoints with it:
+The **RL model** gets the **Qwen-Math chat template**, copied from the authors'
+[`evaluate_model.py`](https://github.com/sail-sg/understand-r1-zero/blob/main/evaluate_model.py).
+The **base model** gets the **bare question** without any template. With the Qwen-Math template it
+mostly repeated the question and reached only 27% pass@1 in the run of 2026-12-04; Liu et al.
+(Table 1) report 33.0% with this template and 61.8% without one on MATH-500. The template is:
 
 ```
 <|im_start|>system
@@ -96,7 +98,8 @@ Kaggle's P100 is not supported by vLLM; choose "GPU T4 x2".
 
 ## Runtime estimates
 
-These are estimates, not measurements: the code has not been run on a GPU yet. The work is
+The run reported in the paper (2026-12-04, Colab T4) used **100 problems and 32 samples** per
+problem, not the defaults of 200 and 64. The figures below are estimates, not measurements. The work is
 200 problems x 64 samples x roughly 500–800 tokens ≈ 6–10 M generated tokens per model.
 
 | GPU | rough vLLM throughput, 1.5B model | time per model (200 x 64) | both models |

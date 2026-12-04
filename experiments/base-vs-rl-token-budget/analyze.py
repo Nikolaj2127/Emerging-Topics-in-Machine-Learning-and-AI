@@ -126,11 +126,23 @@ def majority_at_n(C, T, K, n: int, R: int, rng, weights=None):
     return acc, tok
 
 
-def majority_at_budget(C, T, K, budget: float, R: int, rng):
+def no_fit_share(T, budget: float) -> np.ndarray:
+    """Per-problem share of samples that are longer than `budget` on their own.
+
+    The first sample of a random order is uniform over the saved samples, so this is the
+    probability that a draw in `majority_at_budget` has no voter and counts as a failure.
+    """
+    return (T > budget).mean(1)
+
+
+def majority_at_budget(C, T, K, budget: float, R: int, rng, first_always: bool = False):
     """Per-problem majority accuracy when each problem gets `budget` generated tokens.
 
     Samples are consumed in random order while the cumulative token count stays within
-    the budget. Returns (accuracy, tokens actually used, number of samples used).
+    the budget. If even the first sample is longer than the budget, no sample votes and
+    the draw counts as a failure; with `first_always=True` the first sample votes anyway
+    (the tokens used can then exceed the budget). Returns (accuracy, tokens actually
+    used, number of samples used).
     """
     P, N = C.shape
     acc, tok, nused = np.zeros(P), np.zeros(P), np.zeros(P)
@@ -139,6 +151,8 @@ def majority_at_budget(C, T, K, budget: float, R: int, rng):
         for _ in range(R):
             perm = rng.permutation(N)
             m = int(np.searchsorted(np.cumsum(T[p, perm]), budget, side="right"))
+            if first_always:
+                m = max(m, 1)
             idx = perm[:m]
             acc[p] += _vote(idx, K[p], cc, rng) if m else False
             tok[p] += T[p, idx].sum()
@@ -220,6 +234,20 @@ def analyse(results_dir: Path, R: int = 100, B: int = 1000, seed: int = 0, n_bud
             "maj_at_n_tokens": {k: float(v) for k, v in zip(ks, per_problem[m]["maj_tok"].mean(0))},
         }
 
+    # ---- paired differences at the same number of samples ----------------------------
+    # With answers of similar length in both models, the same n is close to the same
+    # number of generated tokens, and this comparison covers the whole range up to N.
+    if len(models) == 2:
+        p0, p1 = per_problem[models[0]], per_problem[models[1]]
+        summary["paired_diff_by_n"] = [{
+            "n": int(k),
+            "pass_diff": float((p1["pass"][:, j] - p0["pass"][:, j]).mean()),
+            "pass_diff_ci": bootstrap_ci(p0["pass"][:, j], B, rng, y=p1["pass"][:, j]),
+            "maj_diff": float((p1["maj_acc"][:, j] - p0["maj_acc"][:, j]).mean()),
+            "maj_diff_ci": bootstrap_ci(p0["maj_acc"][:, j], B, rng, y=p1["maj_acc"][:, j]),
+            **{f"{m}_tokens": float(per_problem[m]["maj_tok"][:, j].mean()) for m in models},
+        } for j, k in enumerate(ks)]
+
     # ---- budget-matched majority ------------------------------------------------------
     # Largest budget at which no problem runs out of samples for either model.
     b_max = min(float(data[m]["T"].sum(1).min()) for m in models)
@@ -228,6 +256,10 @@ def analyse(results_dir: Path, R: int = 100, B: int = 1000, seed: int = 0, n_bud
     budgets = np.unique(np.geomspace(b_min, b_max, n_budgets).round().astype(int))
     bud = {m: [majority_at_budget(data[m]["C"], data[m]["T"], data[m]["K"], b, R, rng) for b in budgets]
            for m in models}
+    # Same comparison when the first sample always votes, so that an answer longer than
+    # the budget is not scored as a failure.
+    bud1 = {m: [majority_at_budget(data[m]["C"], data[m]["T"], data[m]["K"], b, R, rng, first_always=True)
+                for b in budgets] for m in models}
     budget_rows = []
     for j, b in enumerate(budgets):
         row = {"budget_tokens": int(b)}
@@ -236,10 +268,17 @@ def analyse(results_dir: Path, R: int = 100, B: int = 1000, seed: int = 0, n_bud
             row[f"{m}_acc"] = float(acc.mean())
             row[f"{m}_ci"] = bootstrap_ci(acc, B, rng)
             row[f"{m}_samples_used"] = float(nused.mean())
+            row[f"{m}_no_fit_share"] = float(no_fit_share(data[m]["T"], b).mean())
+            acc1, tok1, _ = bud1[m][j]
+            row[f"{m}_acc_first_always"] = float(acc1.mean())
+            row[f"{m}_tokens_first_always"] = float(tok1.mean())
         if len(models) == 2:
             a0, a1 = bud[models[0]][j][0], bud[models[1]][j][0]
             row["diff_rl_minus_base"] = float((a1 - a0).mean())
             row["diff_ci"] = bootstrap_ci(a0, B, rng, y=a1)
+            f0, f1 = bud1[models[0]][j][0], bud1[models[1]][j][0]
+            row["diff_first_always"] = float((f1 - f0).mean())
+            row["diff_first_always_ci"] = bootstrap_ci(f0, B, rng, y=f1)
         budget_rows.append(row)
     summary["budget_matched_majority"] = budget_rows
 
@@ -282,6 +321,14 @@ def render_markdown(s: dict) -> str:
     for k in s["ks"]:
         L.append(f"| maj@{k} (tokens/problem) | " + " | ".join(
             f"{s['models'][m]['maj_at_n'][k]:.3f} ({s['models'][m]['maj_at_n_tokens'][k]:.0f})" for m in ms) + " |")
+    if "paired_diff_by_n" in s:
+        L += ["", "## Paired difference (second model minus first) at the same number of samples", "",
+              "| n | tokens/problem (" + ", ".join(ms) + ") | pass@n diff [95% CI] | maj@n diff [95% CI] |",
+              "|---|---|---|---|"]
+        for r in s["paired_diff_by_n"]:
+            L.append(f"| {r['n']} | " + ", ".join(f"{r[f'{m}_tokens']:.0f}" for m in ms)
+                     + f" | {r['pass_diff']:+.3f} [{r['pass_diff_ci'][0]:+.3f}, {r['pass_diff_ci'][1]:+.3f}]"
+                     + f" | {r['maj_diff']:+.3f} [{r['maj_diff_ci'][0]:+.3f}, {r['maj_diff_ci'][1]:+.3f}] |")
     L += ["", "## Majority vote at matched token budget per problem", "",
           "| budget (tokens) | " + " | ".join(f"{m} acc [95% CI] (samples)" for m in ms) + " | RL - base [95% CI] |",
           "|---|" + "---|" * (len(ms) + 1)]
@@ -291,6 +338,19 @@ def render_markdown(s: dict) -> str:
         diff = (f"{r['diff_rl_minus_base']:+.3f} [{r['diff_ci'][0]:+.3f}, {r['diff_ci'][1]:+.3f}]"
                 if "diff_ci" in r else "")
         L.append(f"| {r['budget_tokens']} | " + " | ".join(cells) + f" | {diff} |")
+    if all(f"{m}_no_fit_share" in r for r in s["budget_matched_majority"] for m in ms):
+        L += ["", "### Draws in which no sample fits, and the result when the first sample always votes", "",
+              "A draw whose first sample is longer than the budget has no voter and counts as a failure in the "
+              "table above. The right-hand columns let the first sample vote anyway.", "",
+              "| budget (tokens) | " + " | ".join(f"{m} no sample fits" for m in ms) + " | "
+              + " | ".join(f"{m} acc, first always (tokens used)" for m in ms) + " | RL - base [95% CI] |",
+              "|---|" + "---|" * (2 * len(ms) + 1)]
+        for r in s["budget_matched_majority"]:
+            diff = (f"{r['diff_first_always']:+.3f} [{r['diff_first_always_ci'][0]:+.3f}, "
+                    f"{r['diff_first_always_ci'][1]:+.3f}]" if "diff_first_always" in r else "")
+            L.append(f"| {r['budget_tokens']} | " + " | ".join(f"{r[f'{m}_no_fit_share']:.1%}" for m in ms) + " | "
+                     + " | ".join(f"{r[f'{m}_acc_first_always']:.3f} ({r[f'{m}_tokens_first_always']:.0f})"
+                                  for m in ms) + f" | {diff} |")
     if any("prm_best_of_n" in s["models"][m] for m in ms):
         L += ["", "## Learned verifier (Qwen2.5-Math-PRM-7B, min step score)", ""]
         for m in ms:
@@ -332,13 +392,12 @@ def plot_all(summary, per_problem, bud, budgets, prm, out_dir: Path):
     for m in ms:
         y = per_problem[m]["pass"].mean(0)
         lo, hi = zip(*[summary["models"][m]["pass_at_k_ci"][k] for k in ks])
-        ax.plot(ks, y, color=COLORS[m], label=label[m], **STYLES[m])
-        ax.fill_between(ks, lo, hi, color=COLORS[m], alpha=0.15, linewidth=0)
+        ax.plot(ks, 100 * y, color=COLORS[m], label=label[m], **STYLES[m])
+        ax.fill_between(ks, 100 * np.array(lo), 100 * np.array(hi), color=COLORS[m], alpha=0.15, linewidth=0)
     ax.set_xscale("log", base=2)
     ax.set_xticks(ks, [str(k) for k in ks])
-    ax.set_xlabel("k (samples)")
-    ax.set_ylabel("pass@k")
-    ax.set_title("pass@k on MATH-500 subset")
+    ax.set_xlabel("Samples per problem k")
+    ax.set_ylabel("Pass@k (%)")
     _style_axes(ax)
     ax.legend(frameon=False)
     save(fig, "fig_pass_at_k")

@@ -97,3 +97,19 @@ def test_align_uses_shared_problems(tmp_path):
     p.write_text("\n".join(lines[:8]) + "\n")
     s = A.analyse(tmp_path, R=2, B=10, make_plots=False)
     assert s["n_problems"] == 8
+
+
+def test_first_always_and_no_fit_share():
+    rng = np.random.default_rng(0)
+    C = np.array([[True, True, False, False]])
+    T = np.array([[10, 10, 500, 500]])
+    K = np.array([[0, 0, 1, 2]])
+    # Budget 20: half of the first samples are too long and have no voter.
+    assert A.no_fit_share(T, 20)[0] == 0.5
+    strict, _, n_strict = A.majority_at_budget(C, T, K, 20, R=400, rng=rng)
+    loose, tok, n_loose = A.majority_at_budget(C, T, K, 20, R=400, rng=rng, first_always=True)
+    assert n_loose[0] >= 1.0 > n_strict[0]
+    assert loose[0] >= strict[0]
+    # Zero budget: strict rule has no voter; with first_always it equals pass@1.
+    acc, _, n = A.majority_at_budget(C, T, K, 0, R=2000, rng=rng, first_always=True)
+    assert n[0] == 1.0 and abs(acc[0] - 0.5) < 0.05
