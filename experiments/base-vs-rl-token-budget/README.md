@@ -23,7 +23,7 @@ It is a pilot: one model pair, one benchmark, one sampling setting. Report it as
 The **RL model** gets the **Qwen-Math chat template**, copied from the authors'
 [`evaluate_model.py`](https://github.com/sail-sg/understand-r1-zero/blob/main/evaluate_model.py).
 The **base model** gets the **bare question** without any template. With the Qwen-Math template it
-mostly repeated the question and reached only 27% pass@1 in the run of 2026-12-04; Liu et al.
+mostly repeated the question and only 26.9% of its samples were correct in a check on 10 problems x 64 samples (2026-12-01), against 62.0% without the template; Liu et al.
 (Table 1) report 33.0% with this template and 61.8% without one on MATH-500. The template is:
 
 ```
