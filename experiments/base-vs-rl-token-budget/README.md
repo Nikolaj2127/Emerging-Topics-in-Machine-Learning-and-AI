@@ -23,7 +23,7 @@ It is a pilot: one model pair, one benchmark, one sampling setting. Report it as
 The **RL model** gets the **Qwen-Math chat template**, copied from the authors'
 [`evaluate_model.py`](https://github.com/sail-sg/understand-r1-zero/blob/main/evaluate_model.py).
 The **base model** gets the **bare question** without any template. With the Qwen-Math template it
-mostly repeated the question and reached only 27% pass@1 in the run of 2026-12-04; Liu et al.
+mostly repeated the question and only 26.9% of its samples were correct in a check on 10 problems x 64 samples (2026-12-01), against 62.0% without the template; Liu et al.
 (Table 1) report 33.0% with this template and 61.8% without one on MATH-500. The template is:
 
 ```
@@ -38,6 +38,19 @@ Why this pair: the RL model starts from exactly these base weights, it is small 
 and it was trained with this template (Liu et al. show a mismatched template can make a base model look
 artificially weak). A SimpleRL-Zoo checkpoint could be swapped in through `MODELS` in `common.py`, but
 check its template first.
+
+### Same prompt for both models
+
+`--model rl_bare` samples the RL model with the bare question, the prompt the base model gets.
+It writes to `results/rl_bare` and leaves the `rl` run as it is. Compare it with the base model by
+
+```
+python sample.py --model rl_bare --n-problems 100 --n-samples 32
+python analyze.py --models base rl_bare --out-name analysis_same_prompt
+```
+
+The RL model was trained with the Qwen-Math template, so this run evaluates it outside its
+training prompt. Report it next to the `rl` run, not in place of it.
 
 ## Data
 

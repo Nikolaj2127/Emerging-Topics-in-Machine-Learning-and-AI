@@ -113,3 +113,15 @@ def test_first_always_and_no_fit_share():
     # Zero budget: strict rule has no voter; with first_always it equals pass@1.
     acc, _, n = A.majority_at_budget(C, T, K, 0, R=2000, rng=rng, first_always=True)
     assert n[0] == 1.0 and abs(acc[0] - 0.5) < 0.05
+
+
+def test_same_prompt_pair_goes_to_its_own_folder(tmp_path):
+    import shutil
+    write_fake(tmp_path, n_problems=20, n_samples=8, prm=False)
+    shutil.copytree(tmp_path / "rl", tmp_path / "rl_bare")
+    s = A.analyse(tmp_path, R=5, B=50, make_plots=False, models=("base", "rl_bare"), out_name="analysis_same_prompt")
+    assert list(s["models"]) == ["base", "rl_bare"]
+    assert s["models"]["base"]["template"] == s["models"]["rl_bare"]["template"] == "none"
+    assert (tmp_path / "analysis_same_prompt" / "summary.md").exists()
+    assert not (tmp_path / "analysis").exists()
+    assert len(s["paired_diff_by_n"]) == len(s["ks"])

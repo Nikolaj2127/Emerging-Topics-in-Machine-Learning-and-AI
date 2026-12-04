@@ -31,13 +31,21 @@ class ModelSpec:
 # trained with Dr. GRPO on MATH level 3-5 questions with the Qwen-Math template
 # (Liu et al., 2025, "Understanding R1-Zero-Like Training", arXiv:2503.20783).
 # The RL model gets the qwen_math template it was trained with. The base model gets the
-# bare question: with the qwen_math template it mostly repeats the question (27% pass@1 in
-# our run of 2026-12-04; Liu et al., Table 1, report 33.0% with this template and 61.8%
-# without a template on MATH-500).
+# bare question: with the qwen_math template it mostly repeats the question (26.9% of samples
+# correct in a check on 10 problems x 64 samples, A100, 2026-12-01, against 62.0% without
+# it; Liu et al., Table 1, report 33.0% with this template and 61.8% without a template
+# on MATH-500).
 MODELS: dict[str, ModelSpec] = {
     "base": ModelSpec("base", "Qwen/Qwen2.5-Math-1.5B", "Base model", "none"),
     "rl": ModelSpec("rl", "sail/Qwen2.5-Math-1.5B-Oat-Zero", "RL model", "qwen_math"),
+    # Same weights as "rl", prompted with the bare question like the base model, so that
+    # base vs rl_bare compares the two models under one prompt. Results go to their own
+    # folder (results/rl_bare) and leave the "rl" run untouched.
+    "rl_bare": ModelSpec("rl_bare", "sail/Qwen2.5-Math-1.5B-Oat-Zero", "RL model", "none"),
 }
+
+# The pair that analyze.py compares unless --models says otherwise.
+DEFAULT_PAIR = ("base", "rl")
 
 
 # --------------------------------------------------------------------------- #

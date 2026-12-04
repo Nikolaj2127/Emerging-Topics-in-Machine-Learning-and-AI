@@ -29,10 +29,10 @@ from pathlib import Path
 
 import numpy as np
 
-from common import DEFAULT_RESULTS, MODELS, iter_jsonl, samples_path
+from common import DEFAULT_PAIR, DEFAULT_RESULTS, MODELS, iter_jsonl, samples_path
 
-COLORS = {"base": "#257de0", "rl": "#f47230"}   # categorical slots 1-2, CVD-checked pair
-STYLES = {"base": dict(ls="-", marker="o"), "rl": dict(ls="--", marker="s")}
+COLORS = {"base": "#257de0", "rl": "#f47230", "rl_bare": "#f47230"}   # categorical slots 1-2, CVD-checked pair
+STYLES = {"base": dict(ls="-", marker="o"), "rl": dict(ls="--", marker="s"), "rl_bare": dict(ls="--", marker="s")}
 
 
 # --------------------------------------------------------------------------- #
@@ -197,18 +197,18 @@ def powers_of_two(n: int) -> list[int]:
 # Main analysis
 # --------------------------------------------------------------------------- #
 def analyse(results_dir: Path, R: int = 100, B: int = 1000, seed: int = 0, n_budgets: int = 12,
-            make_plots: bool = True) -> dict:
+            make_plots: bool = True, models: tuple[str, ...] = DEFAULT_PAIR, out_name: str = "analysis") -> dict:
     rng = np.random.default_rng(seed)
-    raw = {m: load_samples(samples_path(results_dir, m)) for m in MODELS}
+    raw = {m: load_samples(samples_path(results_dir, m)) for m in models}
     data = align(raw)
-    models = list(MODELS)
+    models = list(models)
     P = len(data[models[0]]["ids"])
     N = min(d["C"].shape[1] for d in data.values())
     for d in data.values():
         for k in ("C", "T", "K", "trunc"):
             d[k] = d[k][:, :N]
     ks = powers_of_two(N)
-    out_dir = Path(results_dir) / "analysis"
+    out_dir = Path(results_dir) / out_name
     out_dir.mkdir(parents=True, exist_ok=True)
 
     summary: dict = {"n_problems": P, "n_samples": N, "ks": ks, "models": {}}
@@ -223,6 +223,7 @@ def analyse(results_dir: Path, R: int = 100, B: int = 1000, seed: int = 0, n_bud
                           "maj_tok": np.stack([t for _, t in maj], 1)}
         summary["models"][m] = {
             "hf_id": MODELS[m].hf_id,
+            "template": MODELS[m].template,
             "mean_tokens_per_sample": float(d["T"].mean()),
             "median_tokens_per_sample": float(np.median(d["T"])),
             "truncated_rate": float(d["trunc"].mean()),
@@ -311,6 +312,8 @@ def render_markdown(s: dict) -> str:
     ms = list(s["models"])
     L = [f"# Base vs RL pilot: {s['n_problems']} MATH-500 problems, {s['n_samples']} samples each", ""]
     L += ["| | " + " | ".join(ms) + " |", "|---|" + "---|" * len(ms)]
+    if all("template" in s["models"][m] for m in ms):
+        L.append("| prompt template | " + " | ".join(s["models"][m]["template"] for m in ms) + " |")
     for name, key, fmt in [("mean tokens / sample", "mean_tokens_per_sample", "{:.0f}"),
                            ("median tokens / sample", "median_tokens_per_sample", "{:.0f}"),
                            ("truncated at max_tokens", "truncated_rate", "{:.1%}"),
@@ -470,8 +473,12 @@ def main():
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--n-budgets", type=int, default=12)
     ap.add_argument("--no-plots", action="store_true")
+    ap.add_argument("--models", nargs=2, default=list(DEFAULT_PAIR), choices=sorted(MODELS),
+                    metavar=("FIRST", "SECOND"), help="the two runs to compare; differences are SECOND minus FIRST")
+    ap.add_argument("--out-name", default="analysis", help="subfolder of --results-dir for tables and figures")
     a = ap.parse_args()
-    analyse(a.results_dir, a.resamples, a.bootstrap, a.seed, a.n_budgets, not a.no_plots)
+    analyse(a.results_dir, a.resamples, a.bootstrap, a.seed, a.n_budgets, not a.no_plots,
+            models=tuple(a.models), out_name=a.out_name)
 
 
 if __name__ == "__main__":
